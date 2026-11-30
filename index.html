@@ -69,6 +69,7 @@
 
       <div class="etiqueta-grupo-menu">Seguimiento</div>
       <button class="pestana" data-vista="promesas-vigentes">Promesas Vigentes</button>
+      <button class="pestana" data-vista="okr-promesas">OKR Promesas</button>
       <button class="pestana" data-vista="convenios">Convenios</button>
       <button class="pestana" data-vista="no-contactados">No Contactados</button>
       <button class="pestana" data-vista="sin-gestion">Sin Gestión</button>
@@ -513,6 +514,35 @@
       </section>
 
       <!-- ---------- VISTA: CONVENIOS ---------- -->
+      <section id="vista-okr-promesas" class="vista oculto">
+        <div class="fila-encabezado-vista">
+          <h2>OKR — Promesas de pago cumplidas</h2>
+          <select id="okrp-mes" class="selector-dia-mes">
+            <option value="2026-12" selected>Diciembre 2026</option>
+            <option value="2026-11">Noviembre 2026</option>
+            <option value="2026-10">Octubre 2026</option>
+          </select>
+        </div>
+        <p class="ayuda">Meta: 70% de las promesas cumplidas. Mismo criterio que el Embudo de efectividad: se cuenta la última gestión efectiva de cada DNI en el mes (si es promesa de pago) y está cumplida si el DNI registra algún pago en el mes en esa unidad, sin chequear monto ni fecha. Cuenta las promesas grabadas en el mes; durante el mes el porcentaje sube a medida que se cobra.</p>
+        <div class="tarjetas-kpi" id="okrp-kpis"></div>
+        <div class="grilla-graficos" style="grid-template-columns:1fr">
+          <details class="tarjeta-grafico desplegable" open>
+            <summary>% de promesas cumplidas por unidad contra la meta de 70%</summary>
+            <div style="position:relative;height:340px"><canvas id="grafico-okrp"></canvas></div>
+          </details>
+        </div>
+        <details class="tabla-contenedor desplegable" open>
+          <summary>Detalle por unidad</summary>
+          <table id="tabla-okrp">
+            <thead><tr>
+              <th>Unidad</th><th class="numero">Promesas</th><th class="numero">Cumplidas</th><th class="numero">% cumplidas</th>
+              <th class="numero">Cumplidas para llegar al 70%</th><th class="numero">Faltan</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </details>
+      </section>
+
       <section id="vista-convenios" class="vista oculto">
         <h2>Convenios</h2>
         <p class="ayuda">Gestiones cuyas observaciones mencionan un convenio o plan de pagos (detectado por texto — puede tener falsos positivos/negativos, revisá el detalle).</p>

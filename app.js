@@ -1764,3 +1764,74 @@ async function cargarRecuperoDiario() {
     },
   });
 }
+
+// ============================================================
+// OKR PROMESAS CUMPLIDAS (meta 70%)
+// ============================================================
+const OKR_META_PROMESAS = 0.70;
+document.getElementById('okrp-mes').addEventListener('change', cargarOkrPromesas);
+document.querySelector('[data-vista="okr-promesas"]').addEventListener('click', cargarOkrPromesas);
+
+async function unidadesVisiblesOkr() {
+  const { data } = await supabaseClient.rpc('unidades_negocio_disponibles');
+  let unidades = (data || []).map(f => (typeof f === 'string' ? f : f.unidad_negocio));
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  const email = session && session.user ? session.user.email : null;
+  if (email) {
+    // Un referente solo ve sus unidades; un email ausente de la tabla es administrador.
+    const { data: permitidas } = await supabaseClient.from('referentes_unidad').select('unidad_negocio').ilike('email', email);
+    if (permitidas && permitidas.length) {
+      const set = new Set(permitidas.map(p => p.unidad_negocio));
+      unidades = unidades.filter(u => set.has(u));
+    }
+  }
+  return unidades;
+}
+
+async function cargarOkrPromesas() {
+  const [anio, mes] = document.getElementById('okrp-mes').value.split('-').map(Number);
+  const desde = `${anio}-${String(mes).padStart(2, '0')}-01`;
+  const hasta = `${anio}-${String(mes).padStart(2, '0')}-${String(new Date(anio, mes, 0).getDate()).padStart(2, '0')}`;
+  const unidades = await unidadesVisiblesOkr();
+  const filas = (await Promise.all(unidades.map(async u => {
+    const { data, error } = await supabaseClient.rpc('cartera_embudo_efectividad', { p_unidad_negocio: u, fecha_desde: desde, fecha_hasta: hasta, p_empresa: null });
+    const f = !error && data && data[0] ? data[0] : {};
+    return { unidad: u, promesas: Number(f.dni_promesas) || 0, cumplidas: Number(f.dni_promesas_cumplidas) || 0 };
+  }))).sort((x, y) => y.promesas - x.promesas);
+  const totP = filas.reduce((t, f) => t + f.promesas, 0);
+  const totC = filas.reduce((t, f) => t + f.cumplidas, 0);
+  const necesarias = n => Math.ceil(n * OKR_META_PROMESAS);
+  const pct = (c, p) => (p ? c / p : 0);
+  const pctTxt = v => (v * 100).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+
+  document.getElementById('okrp-kpis').innerHTML = `
+    <div class="tarjeta-kpi"><span class="valor">${pctTxt(pct(totC, totP))}</span><span class="etiqueta">Promesas cumplidas (meta 70%)</span></div>
+    <div class="tarjeta-kpi"><span class="valor">${formateadorNumero.format(totP)}</span><span class="etiqueta">Promesas del mes</span></div>
+    <div class="tarjeta-kpi"><span class="valor">${formateadorNumero.format(totC)}</span><span class="etiqueta">Cumplidas</span></div>
+    <div class="tarjeta-kpi"><span class="valor">${formateadorNumero.format(Math.max(necesarias(totP) - totC, 0))}</span><span class="etiqueta">Cumplidas que faltan para el 70%</span></div>`;
+
+  destruirSiExiste('grafico-okrp');
+  graficos['grafico-okrp'] = new Chart(document.getElementById('grafico-okrp'), {
+    data: {
+      labels: filas.map(f => f.unidad),
+      datasets: [
+        { type: 'bar', label: '% cumplidas', data: filas.map(f => Math.round(pct(f.cumplidas, f.promesas) * 1000) / 10), backgroundColor: filas.map(f => pct(f.cumplidas, f.promesas) >= OKR_META_PROMESAS ? COLOR_VERDE : COLOR_BRONCE), maxBarThickness: 48 },
+        { type: 'line', label: 'Meta 70%', data: filas.map(() => 70), borderColor: COLOR_TINTA, borderDash: [6, 4], pointRadius: 0 },
+      ],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: { y: { beginAtZero: true, suggestedMax: 100, title: { display: true, text: '% de promesas cumplidas' } } },
+      plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` } } },
+    },
+  });
+
+  const fila = (nombre, p, c, clase = '') => {
+    const v = pct(c, p);
+    return `<tr class="${clase}"><td>${nombre}</td><td class="numero">${formateadorNumero.format(p)}</td><td class="numero">${formateadorNumero.format(c)}</td>
+      <td class="numero" style="color:${v >= OKR_META_PROMESAS ? COLOR_VERDE : COLOR_ROJO}">${p ? pctTxt(v) : '—'}</td>
+      <td class="numero">${formateadorNumero.format(necesarias(p))}</td><td class="numero">${formateadorNumero.format(Math.max(necesarias(p) - c, 0))}</td></tr>`;
+  };
+  document.querySelector('#tabla-okrp tbody').innerHTML =
+    filas.map(f => fila(f.unidad, f.promesas, f.cumplidas)).join('') + fila('TOTAL', totP, totC, 'okr-total');
+}
