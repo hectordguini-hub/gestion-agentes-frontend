@@ -330,3 +330,7 @@ td.numero, th.numero { font-family: 'IBM Plex Mono', monospace; text-align: righ
 
 .chk-unidades { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: center; }
 .chk-unidades label { display: inline-flex; align-items: center; gap: 0.3rem; cursor: pointer; }
+
+/* OKR Promesas */
+#grafico-okrp { max-height: none; }
+#tabla-okrp tr.okr-total td { font-weight: 700; background: rgba(37, 64, 74, 0.12); border-top: 2px solid var(--linea); }
