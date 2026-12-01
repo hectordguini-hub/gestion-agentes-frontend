@@ -1123,7 +1123,11 @@ async function llamarRpcPaginado(nombreFuncion, parametros) {
 // los dias de vigencia desde la fecha de la gestion y sin pago; rota = se vencio sin pago.
 let ultimasFilasPV = [];
 ['pv-unidad-negocio', 'pv-vigencia'].forEach(id => document.getElementById(id).addEventListener('change', cargarPromesasVigentes));
-document.getElementById('pv-filtro-estado').addEventListener('change', dibujarTablaPV);
+let paginaPV = 0;
+document.getElementById('pv-filtro-estado').addEventListener('change', () => { paginaPV = 0; dibujarTablaPV(); });
+document.getElementById('pv-pag-tam').addEventListener('change', () => { paginaPV = 0; dibujarTablaPV(); });
+document.getElementById('pv-pag-ant').addEventListener('click', () => { paginaPV--; dibujarTablaPV(); });
+document.getElementById('pv-pag-sig').addEventListener('click', () => { paginaPV++; dibujarTablaPV(); });
 document.querySelector('[data-vista="promesas-vigentes"]').addEventListener('click', () => {
   if (document.getElementById('pv-unidad-negocio').value) cargarPromesasVigentes();
 });
@@ -1141,6 +1145,7 @@ async function cargarPromesasVigentes() {
     p_unidad_negocio: unidad === 'TODAS' ? null : unidad, p_vigencia_dias: vigencia, p_fecha_desde: iso(desde), p_fecha_hasta: null,
   });
   ultimasFilasPV = data || [];
+  paginaPV = 0;
   const vigentes = ultimasFilasPV.filter(f => f.estado === 'VIGENTE').length;
   const rotas = ultimasFilasPV.length - vigentes;
 
@@ -1207,7 +1212,14 @@ function dibujarTablaPV() {
   const filas = filtro ? ultimasFilasPV.filter(f => f.estado === filtro) : ultimasFilasPV;
   const formateadorMoneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const etiqueta = e => e === 'VIGENTE' ? 'Vigente' : 'Rota';
-  document.querySelector('#tabla-pv tbody').innerHTML = filas.map(f => `
+  const tam = Number(document.getElementById('pv-pag-tam').value) || 15;
+  const totalPaginas = Math.max(1, Math.ceil(filas.length / tam));
+  paginaPV = Math.min(Math.max(paginaPV, 0), totalPaginas - 1);
+  document.getElementById('pv-pag-info').textContent =
+    `Página ${paginaPV + 1} de ${totalPaginas} · ${formateadorNumero.format(filas.length)} promesas`;
+  document.getElementById('pv-pag-ant').disabled = paginaPV === 0;
+  document.getElementById('pv-pag-sig').disabled = paginaPV >= totalPaginas - 1;
+  document.querySelector('#tabla-pv tbody').innerHTML = filas.slice(paginaPV * tam, (paginaPV + 1) * tam).map(f => `
     <tr>
       <td>${etiqueta(f.estado)}</td><td>${f.dni_cliente}</td><td>${f.nombre_cliente || ''}</td><td>${f.usuario}</td><td>${f.unidad_negocio}</td><td>${f.empresa || ''}</td>
       <td class="numero">${f.promesa_monto != null ? formateadorMoneda.format(f.promesa_monto) : '—'}</td>
