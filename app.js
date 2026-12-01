@@ -1132,12 +1132,10 @@ async function cargarPromesasVigentes() {
   const unidad = document.getElementById('pv-unidad-negocio').value;
   if (!unidad) return;
   const vigencia = Math.max(0, Math.min(60, parseInt(document.getElementById('pv-vigencia').value, 10) || 7));
-  // Desde: el mas antiguo entre el 1 del mes y (hoy - vigencia). Asi, al arrancar un mes nuevo
-  // siguen apareciendo las promesas del mes anterior que todavia estan dentro de su vigencia.
+  // Desde: el 1 del mes anterior. Asi, al arrancar un mes siguen apareciendo las promesas
+  // vigentes del mes anterior y tambien las rotas (vencidas sin pago) que hay que seguir.
   const hoy = new Date();
-  const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
-  const limiteVigencia = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - vigencia);
-  const desde = limiteVigencia < inicioMes ? limiteVigencia : inicioMes;
+  const desde = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
   const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const data = await llamarRpcPaginado('promesas_estado_lista', {
     p_unidad_negocio: unidad === 'TODAS' ? null : unidad, p_vigencia_dias: vigencia, p_fecha_desde: iso(desde), p_fecha_hasta: null,
