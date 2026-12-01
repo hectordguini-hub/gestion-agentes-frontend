@@ -197,6 +197,14 @@
             <thead><tr><th>Rango</th><th class="numero">Créditos/Fichas</th><th class="numero">DNI (sin duplicar)</th><th class="numero">Saldo</th><th class="numero">% s/ créditos</th><th class="numero">% s/ DNI</th><th class="numero">% s/ saldo</th></tr></thead>
             <tbody></tbody>
           </table>
+          <div class="paginacion" id="pv-paginacion">
+            <button type="button" id="pv-pag-ant" class="btn-secundario">‹ Anterior</button>
+            <span id="pv-pag-info"></span>
+            <button type="button" id="pv-pag-sig" class="btn-secundario">Siguiente ›</button>
+            <label>Filas por página
+              <select id="pv-pag-tam"><option value="10">10</option><option value="15" selected>15</option><option value="25">25</option></select>
+            </label>
+          </div>
         </details>
       </section>
 
