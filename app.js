@@ -1296,7 +1296,8 @@ async function cargarNoContactados() {
   const formateadorMoneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   document.getElementById('nc-kpis').innerHTML = `
-    <div class="tarjeta-kpi"><span class="valor">${formateadorNumero.format(ultimasFilasNC.length)}</span><span class="etiqueta">Casos sin contacto logrado</span></div>`;
+    <div class="tarjeta-kpi"><span class="valor">${formateadorNumero.format(new Set(ultimasFilasNC.map(f => f.nro_documento)).size)}</span><span class="etiqueta">DNI sin contacto logrado</span></div>
+    <div class="tarjeta-kpi"><span class="valor">${formateadorNumero.format(ultimasFilasNC.length)}</span><span class="etiqueta">Fichas (créditos)</span></div>`;
 
   document.querySelector('#tabla-nc tbody').innerHTML = ultimasFilasNC.slice(0, 500).map(f => `
     <tr>
@@ -1331,7 +1332,8 @@ async function cargarSinGestion() {
   const formateadorMoneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   document.getElementById('sg-kpis').innerHTML = `
-    <div class="tarjeta-kpi"><span class="valor">${formateadorNumero.format(ultimasFilasSG.length)}</span><span class="etiqueta">DNI nunca tocados este período</span></div>`;
+    <div class="tarjeta-kpi"><span class="valor">${formateadorNumero.format(new Set(ultimasFilasSG.map(f => f.nro_documento)).size)}</span><span class="etiqueta">DNI nunca tocados este período</span></div>
+    <div class="tarjeta-kpi"><span class="valor">${formateadorNumero.format(ultimasFilasSG.length)}</span><span class="etiqueta">Fichas (créditos)</span></div>`;
 
   document.querySelector('#tabla-sg tbody').innerHTML = ultimasFilasSG.slice(0, 500).map(f => `
     <tr>
