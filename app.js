@@ -1300,7 +1300,7 @@ async function cargarNoContactados() {
 
   document.querySelector('#tabla-nc tbody').innerHTML = ultimasFilasNC.slice(0, 500).map(f => `
     <tr>
-      <td>${f.nro_documento}</td><td>${(f.nombre_causa || '').trim()}</td>
+      <td>${f.nro_documento}</td><td>${f.fichas || ''}</td><td>${(f.nombre_causa || '').trim()}</td>
       <td class="numero">${formateadorMoneda.format(f.deuda_total || 0)}</td>
       <td>${f.box || ''}</td><td>${f.provincia || ''}</td>
       <td class="numero">${f.intentos}</td><td>${f.ultimo_intento || ''}</td><td>${f.ultimo_telefono || ''}</td>
@@ -1310,7 +1310,7 @@ async function cargarNoContactados() {
 document.getElementById('btn-descargar-nc').addEventListener('click', () => {
   if (!ultimasFilasNC.length) { alert('No hay datos para descargar.'); return; }
   descargarComoCsv('No_Contactados_para_enriquecer.csv',
-    ['nro_documento', 'nombre_causa', 'deuda_total', 'box', 'provincia', 'intentos', 'ultimo_intento', 'ultimo_telefono'],
+    ['nro_documento', 'fichas', 'nombre_causa', 'deuda_total', 'box', 'provincia', 'intentos', 'ultimo_intento', 'ultimo_telefono'],
     ultimasFilasNC);
 });
 
@@ -1335,7 +1335,7 @@ async function cargarSinGestion() {
 
   document.querySelector('#tabla-sg tbody').innerHTML = ultimasFilasSG.slice(0, 500).map(f => `
     <tr>
-      <td>${f.nro_documento}</td><td>${(f.nombre_causa || '').trim()}</td>
+      <td>${f.nro_documento}</td><td>${f.fichas || ''}</td><td>${(f.nombre_causa || '').trim()}</td>
       <td class="numero">${formateadorMoneda.format(f.deuda_total || 0)}</td>
       <td>${f.box || ''}</td><td>${f.provincia || ''}</td>
     </tr>`).join('');
@@ -1344,7 +1344,7 @@ async function cargarSinGestion() {
 document.getElementById('btn-descargar-sg').addEventListener('click', () => {
   if (!ultimasFilasSG.length) { alert('No hay datos para descargar.'); return; }
   descargarComoCsv('Sin_Gestion.csv',
-    ['nro_documento', 'nombre_causa', 'deuda_total', 'box', 'provincia'],
+    ['nro_documento', 'fichas', 'nombre_causa', 'deuda_total', 'box', 'provincia'],
     ultimasFilasSG);
 });
 
