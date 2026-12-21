@@ -66,6 +66,8 @@ window.fetch = async function (...args) {
 
 const formateadorNumero = new Intl.NumberFormat('es-AR');
 const formateadorPorcentaje = new Intl.NumberFormat('es-AR', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+// Hasta 2 decimales, para metas como 1,11% (con 1 decimal se veria 1,1%).
+const formateadorPorcentaje2 = new Intl.NumberFormat('es-AR', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2 });
 
 const COLOR_TINTA = '#25404a';
 const COLOR_BRONCE = '#ca0130';
@@ -460,12 +462,12 @@ async function cargarVistaResumen() {
     const metaEnPesos = deudaBaseObjetivo * objetivo;
     const recaudado = embudoParaKpi.recaudacion || 0;
     // Ratio = recaudado a la fecha / total de cartera asignada (congelado)
-    // — no contra el objetivo del 2%/1,5%. Se recalcula solo, día a día,
+    // — no contra el objetivo de la unidad. Se recalcula solo, día a día,
     // a medida que se cargan pagos (el denominador no se mueve hasta la
     // próxima carga completa de cartera).
     const ratio = deudaBaseObjetivo ? recaudado / deudaBaseObjetivo : 0;
     kpisHtml.push({
-      etiqueta: `Objetivo (${formateadorPorcentaje.format(objetivo)} de la cartera asignada)`,
+      etiqueta: `Objetivo (${formateadorPorcentaje2.format(objetivo)} de la cartera asignada)`,
       valor: formateadorMonedaMasividad.format(metaEnPesos),
     });
     kpisHtml.push({
@@ -474,7 +476,7 @@ async function cargarVistaResumen() {
     });
     kpisHtml.push({
       etiqueta: `Ratio (sobre total asignado: ${formateadorMonedaMasividad.format(deudaBaseObjetivo)})`,
-      valor: formateadorPorcentaje.format(ratio),
+      valor: formateadorPorcentaje2.format(ratio),
     });
   }
   document.getElementById('kpis-resumen').innerHTML = kpisHtml.map(k => `
@@ -605,9 +607,13 @@ async function cargarVistaResumen() {
 // ============================================================
 const OBJETIVOS_EMBUDO = { contacto: 0.20, promesas: 0.50, cumplidas: 0.60, recaudacion: 0.02 };
 // ON CITY JUDICIAL, CFN JUDICIAL y GERENCIAR RECUPERA tienen una meta de
-// recupero mas baja (1,5%) que el resto (2%, valor por defecto).
+// recupero mas baja que el resto (2%, valor por defecto).
 const UNIDADES_OBJETIVO_1_5 = ['ON CITY JUDICIAL', 'CFN JUDICIAL', 'GERENCIAR RECUPERA'];
+// Las tercerizadas (CFN y ON CITY) tienen meta de recupero de 1,11%.
+const UNIDADES_TERCERIZADAS = ['ON CITY TERCERIZADO', 'CFN TERCERIZADO'];
+const OBJETIVO_RECAUDACION_TERCERIZADAS = 0.0111;
 function objetivoRecaudacion(unidadNegocio) {
+  if (UNIDADES_TERCERIZADAS.includes(unidadNegocio)) return OBJETIVO_RECAUDACION_TERCERIZADAS;
   return UNIDADES_OBJETIVO_1_5.includes(unidadNegocio) ? 0.005 : OBJETIVOS_EMBUDO.recaudacion;
 }
 
@@ -649,13 +655,14 @@ async function cargarEmbudoYContactabilidad(unidadNegocio, fechaDesde, fechaHast
     const desvio = pct - objetivo;
     const signo = desvio >= 0 ? '+' : '';
     const color = desvio >= 0 ? 'var(--verde-recupero)' : 'var(--rojo-alerta)';
+    const fmtPct = esMoneda ? formateadorPorcentaje2 : formateadorPorcentaje;
     return `
     <tr>
       <td>${etapa}</td>
       <td class="numero">${esMoneda ? formateadorMoneda.format(cantidad) : formateadorNumero.format(cantidad)}</td>
-      <td class="numero">${formateadorPorcentaje.format(pct)}</td>
-      <td class="numero">${formateadorPorcentaje.format(objetivo)}</td>
-      <td class="numero" style="color:${color}; font-weight:600;">${signo}${formateadorPorcentaje.format(desvio)}</td>
+      <td class="numero">${fmtPct.format(pct)}</td>
+      <td class="numero">${fmtPct.format(objetivo)}</td>
+      <td class="numero" style="color:${color}; font-weight:600;">${signo}${fmtPct.format(desvio)}</td>
     </tr>`;
   };
 
