@@ -79,6 +79,36 @@ function destruirSiExiste(id) {
   if (graficos[id]) { graficos[id].destroy(); delete graficos[id]; }
 }
 
+// ------------------------------------------------------------
+// Las consultas pueden terminar en otro orden del que se pidieron. Si se
+// cambia un filtro mientras otra consulta sigue en curso, la respuesta vieja
+// pisaria a la correcta y quedaria con el titulo del filtro nuevo.
+// Cada carga de una pantalla toma un numero; despues de cada espera se
+// pregunta si sigue siendo la ultima y, si no, no se muestra.
+// ------------------------------------------------------------
+const _ultimoPedido = {};
+function nuevoPedido(pantalla) {
+  const numero = (_ultimoPedido[pantalla] || 0) + 1;
+  _ultimoPedido[pantalla] = numero;
+  return () => _ultimoPedido[pantalla] === numero;
+}
+function mostrarEstado(id, texto, esError) {
+  const el = document.getElementById(id);
+  el.textContent = texto;
+  el.className = esError ? 'mensaje-estado error' : 'mensaje-estado';
+}
+// Aviso de error con boton para repetir la carga. Lo que ya habia respondido
+// bien sale del cache, asi que solo se vuelve a pedir lo que fallo.
+function mostrarErrorDatos(id, reintentar) {
+  mostrarEstado(id, 'No se pudieron cargar los datos. ', true);
+  const boton = document.createElement('button');
+  boton.type = 'button';
+  boton.className = 'btn-secundario';
+  boton.textContent = 'Reintentar';
+  boton.addEventListener('click', () => reintentar());
+  document.getElementById(id).appendChild(boton);
+}
+
 // ============================================================
 // LOGIN / SESIÓN
 // ============================================================
@@ -204,15 +234,24 @@ document.getElementById('cartera-resumen-unidad').addEventListener('change', car
 document.getElementById('cartera-resumen-incluir-pagos').addEventListener('change', cargarVistaCarteraResumen);
 
 async function cargarVistaCarteraResumen() {
+  const vigente = nuevoPedido('cartera-resumen');
   const unidad = document.getElementById('cartera-resumen-unidad').value;
+  document.getElementById('cartera-resumen-totales').innerHTML = '';
+  document.querySelector('#tabla-cartera-por-box tbody').innerHTML = '';
+  document.querySelector('#tabla-cartera-por-rango tbody').innerHTML = '';
+  mostrarEstado('cartera-resumen-estado', unidad ? `Cargando ${unidad}…` : '');
   if (!unidad) return;
   const incluirPagos = document.getElementById('cartera-resumen-incluir-pagos').checked;
 
-  const [totalesResp, porBoxResp, porRangoResp] = await Promise.all([
+  const respuestas = await Promise.all([
     supabaseClient.rpc('cartera_totales', { p_unidad_negocio: unidad, p_incluir_pagos_vigentes: incluirPagos }),
     supabaseClient.rpc('cartera_resumen_por_box', { p_unidad_negocio: unidad, p_incluir_pagos_vigentes: incluirPagos }),
     supabaseClient.rpc('cartera_resumen_por_rango', { p_unidad_negocio: unidad, p_incluir_pagos_vigentes: incluirPagos }),
-  ]);
+  ]).catch(error => [{ error }]);
+  if (!vigente()) return;
+  if (respuestas.some(r => r.error)) { mostrarErrorDatos('cartera-resumen-estado', cargarVistaCarteraResumen); return; }
+  mostrarEstado('cartera-resumen-estado', '');
+  const [totalesResp, porBoxResp, porRangoResp] = respuestas;
 
   const totales = (totalesResp.data && totalesResp.data[0]) || {};
   const formateadorMoneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -396,12 +435,21 @@ function empresaSeleccionada() {
 }
 
 async function cargarVistaResumen() {
+  const vigente = nuevoPedido('resumen');
   const { fechaDesde, fechaHasta } = fechasDelMesSeleccionado();
   const unidadNegocio = document.getElementById('selector-unidad-resumen').value || null;
   actualizarVisibilidadEmpresa();
   const empresa = empresaSeleccionada();
 
-  const [kpisResp, porAgenteDiaResp, efectividadResp, porCanalResp, porEfectoResp, extendidoResp, masividadResp, carteraDniResp, objetivoFijoResp] = await Promise.all([
+  // Se borra lo anterior: mientras carga no tienen que quedar a la vista
+  // numeros de otra unidad u otro mes.
+  mostrarEstado('resumen-estado', `Cargando ${unidadNegocio || 'todas las unidades'}…`);
+  document.getElementById('kpis-resumen').innerHTML = '';
+  document.querySelector('#tabla-por-agente tbody').innerHTML = '';
+  document.querySelector('#tabla-embudo tbody').innerHTML = '';
+  ['grafico-volumen-dia', 'grafico-efectividad-total', 'grafico-por-canal', 'grafico-por-efecto', 'grafico-contactabilidad'].forEach(destruirSiExiste);
+
+  const respuestas = await Promise.all([
     supabaseClient.rpc('gestiones_kpis', { fecha_desde: fechaDesde, fecha_hasta: fechaHasta, p_unidad_negocio: unidadNegocio, p_empresa: empresa }),
     supabaseClient.rpc('gestiones_por_agente_dia', { fecha_desde: fechaDesde, fecha_hasta: fechaHasta, p_unidad_negocio: unidadNegocio, p_empresa: empresa }),
     supabaseClient.rpc('gestiones_efectividad_por_agente', { fecha_desde: fechaDesde, fecha_hasta: fechaHasta, p_unidad_negocio: unidadNegocio, p_empresa: empresa }),
@@ -419,7 +467,11 @@ async function cargarVistaResumen() {
     unidadNegocio
       ? supabaseClient.rpc('cartera_objetivo_congelado', { p_unidad_negocio: unidadNegocio })
       : Promise.resolve({ data: null }),
-  ]);
+  ]).catch(error => [{ error }]);
+  if (!vigente()) return;
+  // Con una consulta fallida los KPI saldrian en cero como si fueran reales.
+  if (respuestas.some(r => r.error)) { mostrarErrorDatos('resumen-estado', cargarVistaResumen); return; }
+  const [kpisResp, porAgenteDiaResp, efectividadResp, porCanalResp, porEfectoResp, extendidoResp, masividadResp, carteraDniResp, objetivoFijoResp] = respuestas;
 
   const extendidoPorUsuario = {};
   (extendidoResp.data || []).forEach(f => { extendidoPorUsuario[`${f.usuario}|${f.empresa || ''}`] = f; });
@@ -599,7 +651,7 @@ async function cargarVistaResumen() {
       </tr>`;
   }
 
-  await cargarEmbudoYContactabilidad(unidadNegocio, fechaDesde, fechaHasta, carteraDniResp, pctEfectividad);
+  await cargarEmbudoYContactabilidad(unidadNegocio, fechaDesde, fechaHasta, carteraDniResp, pctEfectividad, vigente);
 }
 
 // ============================================================
@@ -617,7 +669,7 @@ function objetivoRecaudacion(unidadNegocio) {
   return UNIDADES_OBJETIVO_1_5.includes(unidadNegocio) ? 0.005 : OBJETIVOS_EMBUDO.recaudacion;
 }
 
-async function cargarEmbudoYContactabilidad(unidadNegocio, fechaDesde, fechaHasta, embudoRespPrevio, pctEfectividadKpi) {
+async function cargarEmbudoYContactabilidad(unidadNegocio, fechaDesde, fechaHasta, embudoRespPrevio, pctEfectividadKpi, vigente) {
   const mensajeSinUnidad = document.getElementById('embudo-mensaje-sin-unidad');
   const contenido = document.getElementById('embudo-contenido');
   const contactabilidadContenido = document.getElementById('contactabilidad-contenido');
@@ -626,6 +678,7 @@ async function cargarEmbudoYContactabilidad(unidadNegocio, fechaDesde, fechaHast
     mensajeSinUnidad.classList.remove('oculto');
     contenido.classList.add('oculto');
     contactabilidadContenido.classList.add('oculto');
+    mostrarEstado('resumen-estado', '');
     return;
   }
   mensajeSinUnidad.classList.add('oculto');
@@ -637,7 +690,13 @@ async function cargarEmbudoYContactabilidad(unidadNegocio, fechaDesde, fechaHast
   const [embudoResp, contactabilidadResp] = await Promise.all([
     embudoRespPrevio || supabaseClient.rpc('cartera_embudo_efectividad', { p_unidad_negocio: unidadNegocio, fecha_desde: fechaDesde, fecha_hasta: fechaHasta, p_empresa: empresaSeleccionada() }),
     supabaseClient.rpc('cartera_contactabilidad', { p_unidad_negocio: unidadNegocio, fecha_desde: fechaDesde, fecha_hasta: fechaHasta, p_empresa: empresaSeleccionada() }),
-  ]);
+  ]).catch(error => [{ error }, { error }]);
+  if (!vigente()) return;
+  if (embudoResp.error || contactabilidadResp.error) {
+    mostrarErrorDatos('resumen-estado', cargarVistaResumen);
+    return;
+  }
+  mostrarEstado('resumen-estado', '');
 
   const e = (embudoResp.data && embudoResp.data[0]) || {};
   const formateadorMoneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1621,6 +1680,7 @@ async function cargarComparativo() {
   document.getElementById('cd-comp-modo').addEventListener('change', cargarComparativoCierreDiario);
   document.getElementById('cd-comp-meses').addEventListener('change', cargarComparativoCierreDiario);
   document.getElementById('cd-descargar').addEventListener('click', () => {
+    if (!(window._cierreDiarioFilas || []).length) { alert('No hay datos para descargar.'); return; }
     const cols = ['usuario', 'empresa', 'gestiones', 'dni_trabajados', 'contacto_directo', 'contacto_indirecto', 'sin_contacto', 'pct_efectividad', 'pagos', 'recupero_atribuido'];
     descargarComoCsv(`cierre_diario_${fecha.value}.csv`, cols, window._cierreDiarioFilas || []);
   });
@@ -1630,13 +1690,27 @@ async function cargarComparativo() {
   });
 })();
 
+function limpiarComparativoCierreDiario() {
+  document.getElementById('cd-comp-titulo').textContent = 'Mismo día, meses anteriores';
+  document.getElementById('cd-comp-encabezado').innerHTML = '';
+  document.querySelector('#tabla-cd-comparativo tbody').innerHTML = '';
+  destruirSiExiste('grafico-cd-comparativo');
+}
+
 async function cargarComparativoCierreDiario() {
+  const vigente = nuevoPedido('cierre-diario-comparativo');
   const fecha = document.getElementById('cd-fecha').value;
+  limpiarComparativoCierreDiario();
+  mostrarEstado('cd-comp-estado', fecha ? 'Cargando…' : '');
   if (!fecha) return;
   const unidad = document.getElementById('cd-unidad-negocio').value || null;
   const modo = document.getElementById('cd-comp-modo').value;
   const meses = Number(document.getElementById('cd-comp-meses').value);
-  const { data } = await supabaseClient.rpc('comparativo_mismo_dia_ampliado', { p_unidad_negocio: unidad, p_fecha: fecha, meses });
+  const { data, error } = await supabaseClient.rpc('comparativo_mismo_dia_ampliado', { p_unidad_negocio: unidad, p_fecha: fecha, meses })
+    .catch(e => ({ error: e }));
+  if (!vigente()) return;
+  if (error) { mostrarErrorDatos('cd-comp-estado', cargarComparativoCierreDiario); return; }
+  mostrarEstado('cd-comp-estado', '');
   const filas = (data || []).slice().sort((a, b) => b.mes.localeCompare(a.mes));   // el mes actual primero
   const moneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const monedaEje = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
@@ -1712,10 +1786,26 @@ async function fijarUltimoDiaCargado() {
 }
 
 async function cargarCierreDiario() {
+  const vigente = nuevoPedido('cierre-diario');
   const fecha = document.getElementById('cd-fecha').value;
-  if (!fecha) return;
   const unidad = document.getElementById('cd-unidad-negocio').value || null;
-  const { data } = await supabaseClient.rpc('cierre_diario', { p_fecha: fecha, p_unidad_negocio: unidad, p_empresa: null });
+  // Se borra lo anterior, tambien lo que baja el boton Descargar: si no,
+  // saldrian los datos de un dia con el nombre de otro.
+  window._cierreDiarioFilas = [];
+  document.getElementById('cd-titulo').textContent = 'Detalle por agente';
+  document.getElementById('cd-kpis').innerHTML = '';
+  document.querySelector('#tabla-cierre-diario tbody').innerHTML = '';
+  document.getElementById('cd-nota').textContent = '';
+  nuevoPedido('cierre-diario-comparativo');   // descarta el comparativo en curso
+  limpiarComparativoCierreDiario();
+  mostrarEstado('cd-comp-estado', '');
+  mostrarEstado('cd-estado', fecha ? `Cargando ${unidad || 'todas las unidades'}…` : '');
+  if (!fecha) return;
+  const { data, error } = await supabaseClient.rpc('cierre_diario', { p_fecha: fecha, p_unidad_negocio: unidad, p_empresa: null })
+    .catch(e => ({ error: e }));
+  if (!vigente()) return;
+  if (error) { mostrarErrorDatos('cd-estado', cargarCierreDiario); return; }
+  mostrarEstado('cd-estado', '');
   const filas = data || [];
   window._cierreDiarioFilas = filas;
   const moneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1768,6 +1858,7 @@ async function cargarCierreDiario() {
 })();
 
 async function cargarRecuperoDiario() {
+  const vigente = nuevoPedido('recupero-diario');
   const marcadas = Array.from(document.querySelectorAll('.rd-chk-unidad:checked')).map(c => c.value);
   const total = document.querySelectorAll('.rd-chk-unidad').length;
   // Un referente tiene solo sus unidades como checkbox: nunca se manda null (= todas).
@@ -1776,14 +1867,21 @@ async function cargarRecuperoDiario() {
   const dia = Number(document.getElementById('rd-dia').value);
   const meses = Number(document.getElementById('rd-meses').value);
   const acumulado = document.getElementById('rd-modo').value === 'acumulado';
+  document.getElementById('rd-titulo').textContent = 'Casos cobrados y monto';
+  destruirSiExiste('grafico-recupero-diario');
   if (unidades.length === 0) {
+    mostrarEstado('rd-estado', '');
     document.querySelector('#tabla-recupero-diario tbody').innerHTML = '<tr><td colspan="4">Elegí al menos una unidad de negocio.</td></tr>';
-    destruirSiExiste('grafico-recupero-diario');
     return;
   }
-  const { data } = await supabaseClient.rpc('recupero_diario_comparado_multi', {
+  document.querySelector('#tabla-recupero-diario tbody').innerHTML = '';
+  mostrarEstado('rd-estado', 'Cargando…');
+  const { data, error } = await supabaseClient.rpc('recupero_diario_comparado_multi', {
     p_unidades: unidades, p_dia: dia, meses, p_acumulado: acumulado,
-  });
+  }).catch(e => ({ error: e }));
+  if (!vigente()) return;
+  if (error) { mostrarErrorDatos('rd-estado', cargarRecuperoDiario); return; }
+  mostrarEstado('rd-estado', '');
   const filas = data || [];
   const moneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const monedaEje = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
