@@ -499,6 +499,7 @@
           </select>
           <button type="button" id="btn-descargar-pv" class="btn-secundario">Descargar todas (vigentes y rotas)</button>
         </div>
+        <p class="mensaje-estado" id="pv-estado" role="status"></p>
         <div class="tarjetas-kpi" id="pv-kpis"></div>
         <div class="grilla-graficos" style="grid-template-columns:1fr">
           <details class="tarjeta-grafico desplegable" id="pv-grafico-unidad-caja" open style="display:none">
@@ -538,6 +539,7 @@
           </select>
         </div>
         <p class="ayuda">Meta: 70% de las promesas cumplidas. Mismo criterio que el Embudo de efectividad: se cuenta la última gestión efectiva de cada DNI en el mes (si es promesa de pago) y está cumplida si el DNI registra algún pago en el mes en esa unidad, sin chequear monto ni fecha. Cuenta las promesas grabadas en el mes; durante el mes el porcentaje sube a medida que se cobra.</p>
+        <p class="mensaje-estado" id="okrp-estado" role="status"></p>
         <div class="tarjetas-kpi" id="okrp-kpis"></div>
         <div class="grilla-graficos" style="grid-template-columns:1fr">
           <details class="tarjeta-grafico desplegable" open>
@@ -565,6 +567,7 @@
           <select id="conv-unidad-negocio"><option value="" disabled selected>Elegí una unidad</option></select>
           <button type="button" id="btn-descargar-conv" class="btn-secundario">Descargar casos</button>
         </div>
+        <p class="mensaje-estado" id="conv-estado" role="status"></p>
         <div class="tarjetas-kpi" id="conv-kpis"></div>
         <div class="grilla-graficos">
           <details class="tarjeta-grafico desplegable" open>
@@ -590,6 +593,7 @@
           <select id="nc-unidad-negocio"><option value="" disabled selected>Elegí una unidad</option></select>
           <button type="button" id="btn-descargar-nc" class="btn-secundario">Descargar para enriquecer</button>
         </div>
+        <p class="mensaje-estado" id="nc-estado" role="status"></p>
         <div class="tarjetas-kpi" id="nc-kpis"></div>
         <details class="tabla-contenedor desplegable" open>
           <summary>Detalle</summary>
@@ -609,6 +613,7 @@
           <select id="sg-unidad-negocio"><option value="" disabled selected>Elegí una unidad</option></select>
           <button type="button" id="btn-descargar-sg" class="btn-secundario">Descargar casos</button>
         </div>
+        <p class="mensaje-estado" id="sg-estado" role="status"></p>
         <div class="tarjetas-kpi" id="sg-kpis"></div>
         <details class="tabla-contenedor desplegable" open>
           <summary>Detalle (primeras 500 filas — descargá para ver todo)</summary>
