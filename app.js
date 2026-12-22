@@ -1402,8 +1402,16 @@ document.getElementById('comp-unidad-negocio').addEventListener('change', cargar
 document.querySelector('[data-vista="comparativo"]').addEventListener('click', cargarComparativo);
 document.getElementById('comp-mismo-dia-fecha').addEventListener('change', cargarMismoDia);
 
+// Las consultas pueden terminar en otro orden del que se pidieron ("Todas"
+// tarda mas que una unidad sola). Una respuesta solo se muestra si la unidad
+// elegida sigue siendo la que se pidio; si no, pisaria a la correcta.
+const unidadComparativo = () => document.getElementById('comp-unidad-negocio').value || null;
+
 async function cargarMismoDia() {
-  const unidad = document.getElementById('comp-unidad-negocio').value || null;
+  const unidad = unidadComparativo();
+  const nota = document.getElementById('comp-mismo-dia-nota');
+  destruirSiExiste('grafico-comp-mismo-dia');
+  nota.textContent = 'Cargando…';
   const inputFecha = document.getElementById('comp-mismo-dia-fecha');
   if (!inputFecha.value) {
     // Por defecto: el ultimo dia con pagos cargados (o hoy si no se puede leer)
@@ -1412,17 +1420,20 @@ async function cargarMismoDia() {
       const { data } = await supabaseClient.from('recupero').select('f_pago').order('f_pago', { ascending: false }).limit(1);
       if (data && data[0] && data[0].f_pago) porDefecto = data[0].f_pago;
     } catch (e) { /* se usa hoy */ }
-    inputFecha.value = porDefecto;
+    if (!inputFecha.value) inputFecha.value = porDefecto;
   }
   const fecha = inputFecha.value;
-  const { data } = await supabaseClient.rpc('comparativo_mismo_dia', { p_unidad_negocio: unidad, p_fecha: fecha, meses: 6 });
+  const { data, error } = await supabaseClient.rpc('comparativo_mismo_dia', { p_unidad_negocio: unidad, p_fecha: fecha, meses: 6 })
+    .catch(e => ({ error: e }));
+  if (unidad !== unidadComparativo() || fecha !== inputFecha.value) return;   // respuesta vieja
+  if (error) { nota.textContent = 'No se pudieron cargar los datos. Volvé a elegir el día o la unidad.'; return; }
   const filas = data || [];
   const moneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const monedaEje = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
   const etiqueta = f => new Date(f.fecha + 'T00:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' });
   const dia = Number(fecha.slice(8, 10));
   const hayAjuste = filas.some(f => Number(f.fecha.slice(8, 10)) !== dia);
-  document.getElementById('comp-mismo-dia-nota').textContent =
+  nota.textContent =
     'Barras: lo recaudado ese día. Línea: acumulado del mes hasta ese día.' +
     (hayAjuste ? ' En los meses que no tienen ese día se usa el último día del mes.' : '');
   destruirSiExiste('grafico-comp-mismo-dia');
@@ -1452,7 +1463,7 @@ document.getElementById('comp-detalle-dia-limpiar').addEventListener('click', ()
 
 async function cargarDetalleDia() {
   const fecha = document.getElementById('comp-detalle-dia').value;
-  const unidad = document.getElementById('comp-unidad-negocio').value || null;
+  const unidad = unidadComparativo();
   const tablaDia = document.getElementById('tabla-comp-dia');
   const tablaMes = document.getElementById('tabla-comp-mensual');
   const nota = document.getElementById('comp-detalle-dia-nota');
@@ -1462,11 +1473,16 @@ async function cargarDetalleDia() {
   tablaMes.classList.toggle('oculto', modoDia);
   if (!modoDia) return;
 
-  const { data } = await supabaseClient.rpc('comparativo_diario', { p_unidad_negocio: unidad, fecha_desde: fecha, fecha_hasta: fecha });
+  const cuerpo = document.querySelector('#tabla-comp-dia tbody');
+  cuerpo.innerHTML = '<tr><td colspan="4">Cargando…</td></tr>';
+  const { data, error } = await supabaseClient.rpc('comparativo_diario', { p_unidad_negocio: unidad, fecha_desde: fecha, fecha_hasta: fecha })
+    .catch(e => ({ error: e }));
+  if (unidad !== unidadComparativo() || fecha !== document.getElementById('comp-detalle-dia').value) return;   // respuesta vieja
+  if (error) { cuerpo.innerHTML = '<tr><td colspan="4">No se pudieron cargar los datos.</td></tr>'; return; }
   const fila = (data || []).find(f => f.fecha === fecha);
   const moneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const etiqueta = new Date(fecha + 'T00:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' });
-  document.querySelector('#tabla-comp-dia tbody').innerHTML = `
+  cuerpo.innerHTML = `
     <tr>
       <td>${etiqueta}</td>
       <td class="numero">${formateadorNumero.format(fila ? fila.total_gestiones : 0)}</td>
@@ -1513,17 +1529,31 @@ async function cargarRecaudacionEmpresa() {
 }
 
 async function cargarComparativo() {
-  const unidad = document.getElementById('comp-unidad-negocio').value || null;
+  const unidad = unidadComparativo();
+  const estado = document.getElementById('comp-estado');
+  // Se borra lo anterior: mientras carga no tienen que quedar a la vista
+  // numeros de otra unidad.
+  estado.className = 'mensaje-estado';
+  estado.textContent = `Cargando ${unidad || 'todas las unidades'}…`;
+  document.querySelector('#tabla-comp-mensual tbody').innerHTML = '';
+  destruirSiExiste('grafico-comp-mensual');
+  destruirSiExiste('grafico-comp-diario');
   const formateadorMoneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   cargarDetalleDia();
   const formateadorMes = f => new Date(f + 'T00:00:00').toLocaleDateString('es-AR', { month: 'short', year: 'numeric' });
 
   cargarMismoDia();
   cargarRecaudacionEmpresa();
-  const [{ data: mensual }, { data: diario }] = await Promise.all([
+  const [{ data: mensual, error: errorMensual }, { data: diario, error: errorDiario }] = await Promise.all([
     supabaseClient.rpc('comparativo_mensual', { p_unidad_negocio: unidad, meses: 6 }),
     supabaseClient.rpc('comparativo_diario', { p_unidad_negocio: unidad, fecha_desde: null, fecha_hasta: null }),
-  ]);
+  ]).catch(e => [{ error: e }, { error: e }]);
+  if (unidad !== unidadComparativo()) return;   // respuesta vieja
+  estado.textContent = '';
+  if (errorMensual || errorDiario) {
+    estado.className = 'mensaje-estado error';
+    estado.textContent = 'No se pudieron cargar todos los datos. Volvé a entrar a Comparativo para reintentar.';
+  }
 
   const filasMes = (mensual || []).filter(f => Number(f.total_gestiones) || Number(f.recaudacion) || Number(f.dni_trabajados));   // sin meses vacios
   document.querySelector('#tabla-comp-mensual tbody').innerHTML = filasMes.map(f => `
@@ -1550,7 +1580,8 @@ async function cargarComparativo() {
       responsive: true,
       scales: {
         y: { position: 'left', title: { display: true, text: 'Gestiones' } },
-        y1: { position: 'right', title: { display: true, text: 'Recaudación ($)' }, grid: { drawOnChartArea: false } },
+        // Desde cero: si no, la linea exagera las diferencias entre meses.
+        y1: { position: 'right', beginAtZero: true, title: { display: true, text: 'Recaudación ($)' }, grid: { drawOnChartArea: false } },
       },
     },
   });
