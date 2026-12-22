@@ -658,15 +658,16 @@ async function cargarVistaResumen() {
 // EMBUDO DE EFECTIVIDAD Y CONTACTABILIDAD DE LA CARTERA
 // ============================================================
 const OBJETIVOS_EMBUDO = { contacto: 0.20, promesas: 0.50, cumplidas: 0.60, recaudacion: 0.02 };
-// ON CITY JUDICIAL, CFN JUDICIAL y GERENCIAR RECUPERA tienen una meta de
-// recupero mas baja que el resto (2%, valor por defecto).
-const UNIDADES_OBJETIVO_1_5 = ['ON CITY JUDICIAL', 'CFN JUDICIAL', 'GERENCIAR RECUPERA'];
+// ON CITY JUDICIAL, CFN JUDICIAL y GERENCIAR RECUPERA tienen meta de recupero
+// de 0,5%. El 2% de OBJETIVOS_EMBUDO es solo el valor por defecto.
+const OBJETIVO_RECAUDACION_JUDICIALES = 0.005;
+const UNIDADES_JUDICIALES = ['ON CITY JUDICIAL', 'CFN JUDICIAL', 'GERENCIAR RECUPERA'];
 // Las tercerizadas (CFN y ON CITY) tienen meta de recupero de 1,11%.
 const UNIDADES_TERCERIZADAS = ['ON CITY TERCERIZADO', 'CFN TERCERIZADO'];
 const OBJETIVO_RECAUDACION_TERCERIZADAS = 0.0111;
 function objetivoRecaudacion(unidadNegocio) {
   if (UNIDADES_TERCERIZADAS.includes(unidadNegocio)) return OBJETIVO_RECAUDACION_TERCERIZADAS;
-  return UNIDADES_OBJETIVO_1_5.includes(unidadNegocio) ? 0.005 : OBJETIVOS_EMBUDO.recaudacion;
+  return UNIDADES_JUDICIALES.includes(unidadNegocio) ? OBJETIVO_RECAUDACION_JUDICIALES : OBJETIVOS_EMBUDO.recaudacion;
 }
 
 async function cargarEmbudoYContactabilidad(unidadNegocio, fechaDesde, fechaHasta, embudoRespPrevio, pctEfectividadKpi, vigente) {
@@ -1207,9 +1208,26 @@ async function cargarPromesasVigentes() {
   const hoy = new Date();
   const desde = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
   const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const data = await llamarRpcPaginado('promesas_estado_lista', {
-    p_unidad_negocio: unidad === 'TODAS' ? null : unidad, p_vigencia_dias: vigencia, p_fecha_desde: iso(desde), p_fecha_hasta: null,
-  });
+  const vigente = nuevoPedido('promesas-vigentes');
+  // Se borra lo anterior, tambien lo que baja el boton Descargar.
+  ultimasFilasPV = [];
+  document.getElementById('pv-kpis').innerHTML = '';
+  document.querySelector('#tabla-pv tbody').innerHTML = '';
+  destruirSiExiste('grafico-pv-unidad');
+  destruirSiExiste('grafico-pv');
+  document.getElementById('pv-pag-info').textContent = '';
+  mostrarEstado('pv-estado', 'Cargando…');
+  let data;
+  try {
+    data = await llamarRpcPaginado('promesas_estado_lista', {
+      p_unidad_negocio: unidad === 'TODAS' ? null : unidad, p_vigencia_dias: vigencia, p_fecha_desde: iso(desde), p_fecha_hasta: null,
+    });
+  } catch (e) {
+    if (vigente()) mostrarErrorDatos('pv-estado', cargarPromesasVigentes);
+    return;
+  }
+  if (!vigente()) return;
+  mostrarEstado('pv-estado', '');
   ultimasFilasPV = data || [];
   paginaPV = 0;
   const vigentes = ultimasFilasPV.filter(f => f.estado === 'VIGENTE').length;
@@ -1315,7 +1333,22 @@ document.querySelector('[data-vista="convenios"]').addEventListener('click', () 
 async function cargarConvenios() {
   const unidad = document.getElementById('conv-unidad-negocio').value;
   if (!unidad) return;
-  const data = await llamarRpcPaginado('convenios_detectados_lista', { p_unidad_negocio: unidad, fecha_desde: null, fecha_hasta: null });
+  const vigente = nuevoPedido('convenios');
+  // Se borra lo anterior, tambien lo que baja el boton Descargar.
+  ultimasFilasConv = [];
+  document.getElementById('conv-kpis').innerHTML = '';
+  document.querySelector('#tabla-conv tbody').innerHTML = '';
+  destruirSiExiste('grafico-conv');
+  mostrarEstado('conv-estado', 'Cargando…');
+  let data;
+  try {
+    data = await llamarRpcPaginado('convenios_detectados_lista', { p_unidad_negocio: unidad, fecha_desde: null, fecha_hasta: null });
+  } catch (e) {
+    if (vigente()) mostrarErrorDatos('conv-estado', cargarConvenios);
+    return;
+  }
+  if (!vigente()) return;
+  mostrarEstado('conv-estado', '');
   ultimasFilasConv = data || [];
 
   document.getElementById('conv-kpis').innerHTML = `
@@ -1357,7 +1390,21 @@ document.querySelector('[data-vista="no-contactados"]').addEventListener('click'
 async function cargarNoContactados() {
   const unidad = document.getElementById('nc-unidad-negocio').value;
   if (!unidad) return;
-  const data = await llamarRpcPaginado('cartera_no_contactados_lista', { p_unidad_negocio: unidad, fecha_desde: null, fecha_hasta: null });
+  const vigente = nuevoPedido('no-contactados');
+  // Se borra lo anterior, tambien lo que baja el boton Descargar.
+  ultimasFilasNC = [];
+  document.getElementById('nc-kpis').innerHTML = '';
+  document.querySelector('#tabla-nc tbody').innerHTML = '';
+  mostrarEstado('nc-estado', 'Cargando…');
+  let data;
+  try {
+    data = await llamarRpcPaginado('cartera_no_contactados_lista', { p_unidad_negocio: unidad, fecha_desde: null, fecha_hasta: null });
+  } catch (e) {
+    if (vigente()) mostrarErrorDatos('nc-estado', cargarNoContactados);
+    return;
+  }
+  if (!vigente()) return;
+  mostrarEstado('nc-estado', '');
   ultimasFilasNC = data || [];
   const formateadorMoneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -1393,7 +1440,21 @@ document.querySelector('[data-vista="sin-gestion"]').addEventListener('click', (
 async function cargarSinGestion() {
   const unidad = document.getElementById('sg-unidad-negocio').value;
   if (!unidad) return;
-  const data = await llamarRpcPaginado('cartera_sin_gestion_lista', { p_unidad_negocio: unidad, fecha_desde: null, fecha_hasta: null });
+  const vigente = nuevoPedido('sin-gestion');
+  // Se borra lo anterior, tambien lo que baja el boton Descargar.
+  ultimasFilasSG = [];
+  document.getElementById('sg-kpis').innerHTML = '';
+  document.querySelector('#tabla-sg tbody').innerHTML = '';
+  mostrarEstado('sg-estado', 'Cargando…');
+  let data;
+  try {
+    data = await llamarRpcPaginado('cartera_sin_gestion_lista', { p_unidad_negocio: unidad, fecha_desde: null, fecha_hasta: null });
+  } catch (e) {
+    if (vigente()) mostrarErrorDatos('sg-estado', cargarSinGestion);
+    return;
+  }
+  if (!vigente()) return;
+  mostrarEstado('sg-estado', '');
   ultimasFilasSG = data || [];
   const formateadorMoneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -1928,13 +1989,15 @@ document.getElementById('okrp-mes').addEventListener('change', cargarOkrPromesas
 document.querySelector('[data-vista="okr-promesas"]').addEventListener('click', cargarOkrPromesas);
 
 async function unidadesVisiblesOkr() {
-  const { data } = await supabaseClient.rpc('unidades_negocio_disponibles');
+  const { data, error } = await supabaseClient.rpc('unidades_negocio_disponibles');
+  if (error) throw new Error(error.message);
   let unidades = (data || []).map(f => (typeof f === 'string' ? f : f.unidad_negocio));
   const { data: { session } } = await supabaseClient.auth.getSession();
   const email = session && session.user ? session.user.email : null;
   if (email) {
     // Un referente solo ve sus unidades; un email ausente de la tabla es administrador.
-    const { data: permitidas } = await supabaseClient.from('referentes_unidad').select('unidad_negocio').ilike('email', email);
+    const { data: permitidas, error: errorPermitidas } = await supabaseClient.from('referentes_unidad').select('unidad_negocio').ilike('email', email);
+    if (errorPermitidas) throw new Error(errorPermitidas.message);
     if (permitidas && permitidas.length) {
       const set = new Set(permitidas.map(p => p.unidad_negocio));
       unidades = unidades.filter(u => set.has(u));
@@ -1944,15 +2007,30 @@ async function unidadesVisiblesOkr() {
 }
 
 async function cargarOkrPromesas() {
+  const vigente = nuevoPedido('okr-promesas');
+  document.getElementById('okrp-kpis').innerHTML = '';
+  document.querySelector('#tabla-okrp tbody').innerHTML = '';
+  destruirSiExiste('grafico-okrp');
+  mostrarEstado('okrp-estado', 'Cargando…');
   const [anio, mes] = document.getElementById('okrp-mes').value.split('-').map(Number);
   const desde = `${anio}-${String(mes).padStart(2, '0')}-01`;
   const hasta = `${anio}-${String(mes).padStart(2, '0')}-${String(new Date(anio, mes, 0).getDate()).padStart(2, '0')}`;
-  const unidades = await unidadesVisiblesOkr();
-  const filas = (await Promise.all(unidades.map(async u => {
-    const { data, error } = await supabaseClient.rpc('cartera_embudo_efectividad', { p_unidad_negocio: u, fecha_desde: desde, fecha_hasta: hasta, p_empresa: null });
-    const f = !error && data && data[0] ? data[0] : {};
-    return { unidad: u, promesas: Number(f.dni_promesas) || 0, cumplidas: Number(f.dni_promesas_cumplidas) || 0 };
-  }))).sort((x, y) => y.promesas - x.promesas);
+  let filas;
+  try {
+    const unidades = await unidadesVisiblesOkr();
+    filas = (await Promise.all(unidades.map(async u => {
+      const { data, error } = await supabaseClient.rpc('cartera_embudo_efectividad', { p_unidad_negocio: u, fecha_desde: desde, fecha_hasta: hasta, p_empresa: null });
+      // Una unidad fallida no puede contar como cero: bajaria el total.
+      if (error) throw new Error(error.message);
+      const f = (data && data[0]) || {};
+      return { unidad: u, promesas: Number(f.dni_promesas) || 0, cumplidas: Number(f.dni_promesas_cumplidas) || 0 };
+    }))).sort((x, y) => y.promesas - x.promesas);
+  } catch (e) {
+    if (vigente()) mostrarErrorDatos('okrp-estado', cargarOkrPromesas);
+    return;
+  }
+  if (!vigente()) return;
+  mostrarEstado('okrp-estado', '');
   const totP = filas.reduce((t, f) => t + f.promesas, 0);
   const totC = filas.reduce((t, f) => t + f.cumplidas, 0);
   const necesarias = n => Math.ceil(n * OKR_META_PROMESAS);
