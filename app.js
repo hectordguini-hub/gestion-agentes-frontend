@@ -1985,6 +1985,20 @@ async function cargarRecuperoDiario() {
 // OKR PROMESAS CUMPLIDAS (meta 70%)
 // ============================================================
 const OKR_META_PROMESAS = 0.70;
+// Mes actual y hasta 5 anteriores, sin pasar de octubre 2026 (primer mes que
+// tenia la lista fija).
+function mesesOkr(hoy) {
+  const nombres = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+  const meses = [];
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
+    const valor = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (valor < '2026-10') break;
+    meses.push({ valor, texto: `${nombres[d.getMonth()]} ${d.getFullYear()}` });
+  }
+  return meses;
+}
+mesesOkr(new Date()).forEach(m => document.getElementById('okrp-mes').add(new Option(m.texto, m.valor)));
 document.getElementById('okrp-mes').addEventListener('change', cargarOkrPromesas);
 document.querySelector('[data-vista="okr-promesas"]').addEventListener('click', cargarOkrPromesas);
 
