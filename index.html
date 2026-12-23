@@ -356,6 +356,43 @@
           </table>
         </details>
         <details class="tabla-contenedor desplegable" open>
+          <summary>Evolución por gestor</summary>
+          <p class="mensaje-estado" id="evo-estado" role="status"></p>
+          <div id="evo-contenido" class="oculto">
+            <div class="fila-titulo-selector">
+              <span class="etiqueta-actualizado">Ver</span>
+              <select id="evo-ver" aria-label="Qué datos ver">
+                <option value="recupero" selected>Gestiones y recupero</option>
+                <option value="efectividad">Gestiones por día y % efectividad</option>
+                <option value="promesas">Promesas y promesas cumplidas</option>
+              </select>
+              <span class="etiqueta-actualizado">Comparar</span>
+              <select id="evo-modo" aria-label="Qué parte de cada mes comparar">
+                <option value="mismo-dia" selected>Del 1 al mismo día</option>
+                <option value="completo">Meses completos</option>
+              </select>
+              <span class="etiqueta-actualizado">Hasta el</span>
+              <input type="date" id="evo-fecha" aria-label="Último día a comparar">
+              <select id="evo-meses" aria-label="Cantidad de meses">
+                <option value="3">3 meses</option>
+                <option value="4" selected>4 meses</option>
+                <option value="6">6 meses</option>
+              </select>
+              <button type="button" id="evo-descargar" class="btn-secundario">Descargar</button>
+            </div>
+            <p class="ayuda" id="evo-nota"></p>
+            <div style="overflow-x:auto">
+              <table id="tabla-evolucion" style="font-size:0.78rem"><thead></thead><tbody></tbody><tfoot></tfoot></table>
+            </div>
+            <div class="fila-titulo-selector" style="margin-top:1rem">
+              <span class="etiqueta-actualizado">Gráfico de</span>
+              <select id="evo-gestor" aria-label="Gestor del gráfico"></select>
+            </div>
+            <canvas id="grafico-evolucion"></canvas>
+          </div>
+        </details>
+
+        <details class="tabla-contenedor desplegable" open>
           <summary>Recaudado por empresa — judicial (CFN / Megatone)</summary>
           <p class="ayuda">Suma Subtotal empresa + Honorarios + Aportes con Embargo = N. Incluye ON CITY JUDICIAL, CFN JUDICIAL y GERENCIAR RECUPERA (más cualquier pago aún sin unidad asignada), para poder contrastar con la Matriz de Datos. No depende del filtro de unidad.</p>
           <div class="fila-titulo-selector">

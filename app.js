@@ -1648,6 +1648,235 @@ async function cargarRecaudacionEmpresa() {
     </tr>`).join('');
 }
 
+// ------------------------------------------------------------
+// Evolución por gestor: las mismas consultas de la tabla por agente del
+// Resumen, pedidas una vez por mes, para que los numeros coincidan.
+// ------------------------------------------------------------
+let _evolucion = null;   // { unidad, meses: [{ desde, hasta, porGestor }], completo }
+const EVO_PRIMER_MES = '2026-09-01';   // primer mes con gestiones cargadas
+
+['evo-modo', 'evo-fecha', 'evo-meses'].forEach(id => document.getElementById(id).addEventListener('change', cargarEvolucion));
+document.getElementById('evo-ver').addEventListener('change', dibujarEvolucion);
+document.getElementById('evo-gestor').addEventListener('change', dibujarGraficoEvolucion);
+document.getElementById('evo-descargar').addEventListener('click', descargarEvolucion);
+
+const escaparHtml = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const evoMes = m => new Date(m.desde + 'T00:00:00').toLocaleDateString('es-AR', { month: 'short', year: '2-digit' });
+const evoDiasDelMes = iso => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0).getDate();
+
+// Meses a comparar, del mas viejo al mas nuevo. En "mismo dia", si un mes no
+// tiene ese dia (31 en noviembre) se usa su ultimo dia. En "completo", el mes
+// elegido llega hasta la fecha elegida.
+function mesesEvolucion(fecha, cantidad, completo) {
+  const anio = Number(fecha.slice(0, 4)), mes = Number(fecha.slice(5, 7)), dia = Number(fecha.slice(8, 10));
+  const meses = [];
+  for (let i = cantidad - 1; i >= 0; i--) {
+    const indice = anio * 12 + (mes - 1) - i;
+    const prefijo = `${Math.floor(indice / 12)}-${String(indice % 12 + 1).padStart(2, '0')}`;
+    const ultimo = evoDiasDelMes(prefijo + '-01');
+    const hasta = i > 0 && completo ? ultimo : Math.min(dia, ultimo);
+    if (prefijo + '-01' >= EVO_PRIMER_MES) meses.push({ desde: `${prefijo}-01`, hasta: `${prefijo}-${String(hasta).padStart(2, '0')}` });
+  }
+  return meses;
+}
+
+function sumarGestores(porDia, efectividad, extendido) {
+  const gestores = {};
+  const de = usuario => gestores[usuario] || (gestores[usuario] = { gestiones: 0, fechas: new Set(), dni: 0, directo: 0, promesas: 0, cumplidas: 0, recupero: 0 });
+  porDia.forEach(f => { const g = de(f.usuario); g.gestiones += Number(f.cantidad); g.fechas.add(f.fecha); });
+  efectividad.forEach(f => {
+    const g = de(f.usuario);
+    g.dni += Number(f.cantidad);
+    if (f.tipo_contacto === 'CONTACTO DIRECTO') g.directo += Number(f.cantidad);
+  });
+  extendido.forEach(f => {
+    const g = de(f.usuario);
+    g.promesas += Number(f.promesas || 0);
+    g.cumplidas += Number(f.promesas_cumplidas || 0);
+    g.recupero += Number(f.recupero_total || 0);
+  });
+  Object.values(gestores).forEach(g => { g.dias = g.fechas.size; delete g.fechas; });
+  return gestores;
+}
+
+// Al cambiar de unidad se borra enseguida lo de la anterior y se descarta lo
+// que este en camino.
+function limpiarEvolucion(unidad) {
+  nuevoPedido('evolucion');
+  _evolucion = null;
+  destruirSiExiste('grafico-evolucion');
+  document.getElementById('evo-contenido').classList.add('oculto');
+  mostrarEstado('evo-estado', unidad ? 'Cargando…' : '');
+}
+
+async function cargarEvolucion() {
+  const vigente = nuevoPedido('evolucion');
+  const unidad = unidadComparativo();
+  _evolucion = null;
+  destruirSiExiste('grafico-evolucion');
+  document.getElementById('evo-contenido').classList.add('oculto');
+  if (!unidad) { mostrarEstado('evo-estado', 'Elegí una unidad de negocio arriba para ver a sus gestores.'); return; }
+  mostrarEstado('evo-estado', `Cargando gestores de ${unidad}…`);
+
+  const inputFecha = document.getElementById('evo-fecha');
+  try {
+    if (!inputFecha.value) {
+      // Por defecto, el ultimo dia que ya tiene gestiones Y pagos cargados.
+      const ultimas = await Promise.all([['gestiones', 'fecha'], ['recupero', 'f_pago']].map(async ([tabla, campo]) => {
+        const { data, error } = await supabaseClient.from(tabla).select(campo).order(campo, { ascending: false }).limit(1);
+        if (error || !data || !data[0]) throw new Error('sin fecha');
+        return data[0][campo];
+      }));
+      if (!vigente()) return;
+      if (!inputFecha.value) inputFecha.value = ultimas.sort()[0];
+    }
+    const completo = document.getElementById('evo-modo').value === 'completo';
+    const meses = mesesEvolucion(inputFecha.value, Number(document.getElementById('evo-meses').value), completo);
+    // De a un mes, para no demorar el resto de la pantalla.
+    for (const m of meses) {
+      const p = { fecha_desde: m.desde, fecha_hasta: m.hasta, p_unidad_negocio: unidad, p_empresa: null };
+      const r = await Promise.all(['gestiones_por_agente_dia', 'gestiones_efectividad_por_agente', 'gestiones_extendido_por_agente']
+        .map(nombre => supabaseClient.rpc(nombre, p)));
+      if (!vigente()) return;
+      // 1000 filas es el tope por consulta: llegar ahi es tener datos cortados.
+      if (r.some(x => x.error || (x.data || []).length >= 1000)) throw new Error('consulta incompleta');
+      m.porGestor = sumarGestores(...r.map(x => x.data || []));
+    }
+    _evolucion = { unidad, meses, completo };
+  } catch (e) {
+    if (vigente()) mostrarErrorDatos('evo-estado', cargarEvolucion);
+    return;
+  }
+  const nombres = nombresEvolucion();
+  if (!nombres.length) { mostrarEstado('evo-estado', 'No hay gestiones cargadas en esos meses.'); return; }
+  mostrarEstado('evo-estado', '');
+  document.getElementById('evo-contenido').classList.remove('oculto');
+  const selector = document.getElementById('evo-gestor');
+  const elegido = selector.value;
+  selector.replaceChildren(new Option('Todos los gestores', ''), ...nombres.slice().sort((a, b) => a.localeCompare(b)).map(n => new Option(n, n)));
+  if (nombres.includes(elegido)) selector.value = elegido;
+  dibujarEvolucion();
+}
+
+// Todos los que aparecen en algun mes; primero los de mas recupero en el ultimo.
+function nombresEvolucion() {
+  const { meses } = _evolucion;
+  const nombres = [...new Set(meses.flatMap(m => Object.keys(m.porGestor)))];
+  const ultimo = (meses[meses.length - 1] || { porGestor: {} }).porGestor;
+  const valor = (n, campo) => ultimo[n] ? ultimo[n][campo] : -1;
+  return nombres.sort((a, b) => valor(b, 'recupero') - valor(a, 'recupero') || valor(b, 'gestiones') - valor(a, 'gestiones') || a.localeCompare(b));
+}
+
+function totalEvolucion(m) {
+  const total = { gestiones: 0, dias: 0, dni: 0, directo: 0, promesas: 0, cumplidas: 0, recupero: 0 };
+  Object.values(m.porGestor).forEach(g => Object.keys(total).forEach(c => { total[c] += g[c]; }));
+  return total;
+}
+
+const evoMoneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
+const evoDecimal = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
+// variacion 'pct': cambio relativo. 'puntos': diferencia entre dos porcentajes.
+const EVO_GRUPOS = {
+  recupero: [
+    { titulo: 'Gestiones', v: g => g.gestiones, f: v => formateadorNumero.format(v), variacion: 'pct' },
+    { titulo: 'Recupero', v: g => g.recupero, f: v => evoMoneda.format(v), variacion: 'pct' },
+  ],
+  efectividad: [
+    { titulo: 'Gestiones por día trabajado', v: g => g.dias ? g.gestiones / g.dias : null, f: v => evoDecimal.format(v), variacion: 'pct' },
+    { titulo: '% Efectividad', v: g => g.dni ? g.directo / g.dni : null, f: v => formateadorPorcentaje.format(v), variacion: 'puntos' },
+  ],
+  promesas: [
+    { titulo: 'Promesas', v: g => g.promesas, f: v => formateadorNumero.format(v), variacion: 'pct' },
+    { titulo: 'Promesas cumplidas', v: g => g.cumplidas, f: v => formateadorNumero.format(v), variacion: 'pct' },
+  ],
+};
+
+// Con "meses completos" y el ultimo sin terminar, la variacion daria siempre
+// una baja que no es real: no se muestra.
+function hayVariacionEvolucion() {
+  const { meses, completo } = _evolucion;
+  const ultimo = meses[meses.length - 1];
+  return meses.length > 1 && (!completo || Number(ultimo.hasta.slice(8)) === evoDiasDelMes(ultimo.hasta));
+}
+
+function dibujarEvolucion() {
+  if (!_evolucion) return;
+  const { unidad, meses, completo } = _evolucion;
+  const grupos = EVO_GRUPOS[document.getElementById('evo-ver').value];
+  const conVariacion = hayVariacionEvolucion();
+  const columnas = meses.length + (conVariacion ? 1 : 0);
+  const dia = f => `${f.slice(8, 10)}/${f.slice(5, 7)}`;
+
+  const notas = [completo
+    ? `Cada mes completo; ${evoMes(meses[meses.length - 1])} hasta el ${dia(meses[meses.length - 1].hasta)}.`
+    : `Cada mes del 1 al ${Number(document.getElementById('evo-fecha').value.slice(8, 10))} (o a su último día, si es más corto).`,
+  conVariacion ? 'Variación: último mes contra el anterior.' : 'Sin variación, porque el último mes no está completo.',
+  '“–”: sin actividad ese mes.'];
+  if (meses.some(m => m.desde === EVO_PRIMER_MES)) notas.push('El recupero de septiembre de 2026 queda bajo: no hay gestiones de meses anteriores para asignar esos pagos.');
+  if (unidad.includes('TERCERIZADO')) notas.push('Atención: en tercerizadas, los meses anteriores muestran menos gestiones que las reales, porque no cuentan las de fichas que ya salieron de la cartera.');
+  document.getElementById('evo-nota').textContent = notas.join(' ');
+
+  document.querySelector('#tabla-evolucion thead').innerHTML = `
+    <tr><th rowspan="2">Gestor</th>${grupos.map(g => `<th class="numero" colspan="${columnas}">${g.titulo}</th>`).join('')}</tr>
+    <tr>${grupos.map(() => meses.map(m => `<th class="numero">${evoMes(m)}</th>`).join('') + (conVariacion ? '<th class="numero">Var.</th>' : '')).join('')}</tr>`;
+
+  const celdas = datosPorMes => grupos.map(g => {
+    const valores = datosPorMes.map(d => d ? g.v(d) : null);
+    const [antes, ahora] = valores.slice(-2);
+    let texto = '–', color = '';
+    if (conVariacion && antes != null && ahora != null && (g.variacion === 'puntos' || antes > 0)) {
+      const cambio = g.variacion === 'puntos' ? (ahora - antes) * 100 : (ahora - antes) / antes;
+      const redondo = g.variacion === 'puntos' ? Math.round(cambio * 10) / 10 : Math.round(cambio * 100);
+      texto = `${redondo > 0 ? '+' : ''}${evoDecimal.format(redondo === 0 ? 0 : redondo)}${g.variacion === 'puntos' ? ' p.p.' : '%'}`;
+      if (redondo) color = ` style="color:${redondo > 0 ? COLOR_VERDE : COLOR_ROJO}"`;
+    }
+    return valores.map(v => `<td class="numero">${v == null ? '–' : g.f(v)}</td>`).join('') + (conVariacion ? `<td class="numero"${color}>${texto}</td>` : '');
+  }).join('');
+
+  document.querySelector('#tabla-evolucion tbody').innerHTML = nombresEvolucion().map(n =>
+    `<tr><td>${escaparHtml(n)}</td>${celdas(meses.map(m => m.porGestor[n]))}</tr>`).join('');
+  document.querySelector('#tabla-evolucion tfoot').innerHTML =
+    `<tr style="font-weight:600"><td>Total</td>${celdas(meses.map(totalEvolucion))}</tr>`;
+  dibujarGraficoEvolucion();
+}
+
+function dibujarGraficoEvolucion() {
+  if (!_evolucion) return;
+  const nombre = document.getElementById('evo-gestor').value;
+  const datos = _evolucion.meses.map(m => nombre ? m.porGestor[nombre] : totalEvolucion(m));
+  destruirSiExiste('grafico-evolucion');
+  graficos['grafico-evolucion'] = new Chart(document.getElementById('grafico-evolucion'), {
+    data: {
+      labels: _evolucion.meses.map(evoMes),
+      datasets: [
+        { type: 'bar', label: 'Gestiones', data: datos.map(d => d ? d.gestiones : null), backgroundColor: 'rgba(37,64,74,0.28)', borderColor: 'rgba(37,64,74,0.5)', borderWidth: 1, order: 2, yAxisID: 'y' },
+        { type: 'line', label: 'Recupero', data: datos.map(d => d ? d.recupero : null), borderColor: COLOR_VERDE, backgroundColor: COLOR_VERDE, borderWidth: 3, pointRadius: 4, order: 1, yAxisID: 'y1' },
+      ],
+    },
+    options: {
+      responsive: true,
+      plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.dataset.yAxisID === 'y1' ? evoMoneda.format(c.parsed.y) : formateadorNumero.format(c.parsed.y)}` } } },
+      scales: {
+        y: { position: 'left', beginAtZero: true, title: { display: true, text: 'Gestiones' } },
+        y1: { position: 'right', beginAtZero: true, title: { display: true, text: 'Recupero ($)' }, grid: { drawOnChartArea: false }, ticks: { callback: v => evoMoneda.format(v) } },
+      },
+    },
+  });
+}
+
+function descargarEvolucion() {
+  if (!_evolucion) { alert('No hay datos para descargar.'); return; }
+  const filas = nombresEvolucion().flatMap(n => _evolucion.meses.filter(m => m.porGestor[n]).map(m => {
+    const g = m.porGestor[n];
+    return {
+      gestor: n, unidad: _evolucion.unidad, desde: m.desde, hasta: m.hasta, gestiones: g.gestiones, dias_trabajados: g.dias,
+      dni_trabajados: g.dni, contacto_directo: g.directo, promesas: g.promesas, promesas_cumplidas: g.cumplidas, recupero: g.recupero.toFixed(2),
+    };
+  }));
+  descargarComoCsv(`evolucion_gestores_${_evolucion.unidad.replace(/\s+/g, '_')}_${document.getElementById('evo-fecha').value}.csv`,
+    ['gestor', 'unidad', 'desde', 'hasta', 'gestiones', 'dias_trabajados', 'dni_trabajados', 'contacto_directo', 'promesas', 'promesas_cumplidas', 'recupero'], filas);
+}
+
 async function cargarComparativo() {
   const unidad = unidadComparativo();
   const estado = document.getElementById('comp-estado');
@@ -1658,6 +1887,7 @@ async function cargarComparativo() {
   document.querySelector('#tabla-comp-mensual tbody').innerHTML = '';
   destruirSiExiste('grafico-comp-mensual');
   destruirSiExiste('grafico-comp-diario');
+  limpiarEvolucion(unidad);
   const formateadorMoneda = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   cargarDetalleDia();
   const formateadorMes = f => new Date(f + 'T00:00:00').toLocaleDateString('es-AR', { month: 'short', year: 'numeric' });
@@ -1670,6 +1900,7 @@ async function cargarComparativo() {
   ]).catch(e => [{ error: e }, { error: e }]);
   if (unidad !== unidadComparativo()) return;   // respuesta vieja
   estado.textContent = '';
+  cargarEvolucion();   // al final, para no demorar lo de arriba
   if (errorMensual || errorDiario) {
     estado.className = 'mensaje-estado error';
     estado.textContent = 'No se pudieron cargar todos los datos. Volvé a entrar a Comparativo para reintentar.';
